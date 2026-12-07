@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel", "torch>=2.4"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "miniops"
+version = "0.1.0"
+description = "Hand-written LLM operators in CUDA C++ and Triton, with a correctness + benchmark harness"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "dovics" }]
+dependencies = [
+    # Pinned: Triton 2.x -> 3.x changed language semantics, and the kernels here
+    # are written against the 3.x API.  torch is the source of the Triton
+    # version, so pinning torch pins Triton.
+    "torch>=2.4,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "numpy", "ninja"]
+
+[tool.setuptools.packages.find]
+include = ["miniops*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]

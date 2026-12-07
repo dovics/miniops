@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.so
+*.o
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+torch_extensions/
+ncu-reports/*.ncu-rep

@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cpu:
+    name: CPU suite (Triton interpreter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU torch + Triton
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install pytest numpy ninja
+      - name: Import guard
+        # Must succeed with no GPU and no nvcc: the CUDA path is optional and
+        # must never make `import miniops` fail.
+        run: python -c "import miniops, miniops.ops.softmax, miniops.cuda_ext; print(miniops.__version__)"
+      - name: Run tests
+        # No GPU here, so the Triton kernel runs through its CPU interpreter.
+        # Cases it cannot represent — fp16/bf16/fp64, which the interpreter
+        # emulates in fp32 and would therefore judge against the wrong
+        # precision — skip themselves with a stated reason.  So does the whole
+        # CUDA suite.  The job proves the harness, the reference and the fp32
+        # kernel path; real dtype coverage needs a GPU runner.
+        env:
+          TRITON_INTERPRET: "1"
+        run: pytest -q
