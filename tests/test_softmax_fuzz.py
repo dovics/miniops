@@ -7,8 +7,6 @@ combinations a curated matrix forgets (`dim=1` on a 4-D tensor, a 1-element
 leading dim, a transposed view of a 3-D tensor).
 """
 
-from __future__ import annotations
-
 import random
 
 import pytest

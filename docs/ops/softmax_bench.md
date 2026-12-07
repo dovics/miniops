@@ -6,46 +6,46 @@ Device: `NVIDIA GeForce RTX 3070 (7838 MiB, SM 8.6)`
 
 | case | backend | phase | miniops (ms) | torch.softmax (ms) | speedup |
 |---|---|---|---:|---:|---:|
-| `(4096, 1024)/float32/cuda` | softmax | fwd | 0.0837 ± 0.0000 | 0.0845 ± 0.0001 | 1.01× ⚠ |
-| `(4096, 1024)/float32/cuda` | softmax | fwd+bwd | 0.2086 ± 0.0004 | 0.3347 ± 0.0006 | 1.60× ⚠ |
-| `(4096, 4096)/float32/cuda` | softmax | fwd | 0.3329 ± 0.0001 | 0.3345 ± 0.0001 | 1.00× |
-| `(4096, 4096)/float32/cuda` | softmax | fwd+bwd | 0.8282 ± 0.0001 | 1.3294 ± 0.0004 | 1.61× |
-| `(8192, 2048)/float16/cuda` | softmax | fwd | 0.1667 ± 0.0001 | 0.1723 ± 0.0002 | 1.03× |
-| `(8192, 2048)/float16/cuda` | softmax | fwd+bwd | 0.4157 ± 0.0002 | 0.6752 ± 0.0001 | 1.62× ⚠ |
-| `(1024, 32768)/float16/cuda` | softmax | fwd | 0.3381 ± 0.0000 | 0.4209 ± 0.0002 | 1.24× |
-| `(1024, 32768)/float16/cuda` | softmax | fwd+bwd | 0.8768 ± 0.0002 | 1.5714 ± 0.0003 | 1.79× |
-| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd | 0.0847 ± 0.0001 | 0.0844 ± 0.0001 | 1.00× |
-| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd+bwd | 0.2099 ± 0.0001 | 0.3346 ± 0.0001 | 1.59× ⚠ |
-| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd | 0.3318 ± 0.0001 | 0.3340 ± 0.0001 | 1.01× |
-| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd+bwd | 0.8267 ± 0.0001 | 1.3286 ± 0.0001 | 1.61× |
-| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd | 0.1676 ± 0.0001 | 0.1752 ± 0.0002 | 1.05× |
-| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd+bwd | 0.4160 ± 0.0001 | 0.6770 ± 0.0003 | 1.63× |
-| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd | 0.3471 ± 0.0001 | 0.4236 ± 0.0001 | 1.22× |
-| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd+bwd | 1.1401 ± 0.0003 | 1.5728 ± 0.0002 | 1.38× |
+| `(4096, 1024)/float32/cuda` | softmax | fwd | 0.0838 ± 0.0043 | 0.0845 ± 0.0000 | 1.01× ⚠ |
+| `(4096, 1024)/float32/cuda` | softmax | fwd+bwd | 0.2087 ± 0.0002 | 0.3348 ± 0.0008 | 1.60× ⚠ |
+| `(4096, 4096)/float32/cuda` | softmax | fwd | 0.3330 ± 0.0000 | 0.3343 ± 0.0002 | 1.00× |
+| `(4096, 4096)/float32/cuda` | softmax | fwd+bwd | 0.8284 ± 0.0002 | 1.3271 ± 0.0001 | 1.60× ⚠ |
+| `(8192, 2048)/float16/cuda` | softmax | fwd | 0.1669 ± 0.0001 | 0.1761 ± 0.0002 | 1.06× |
+| `(8192, 2048)/float16/cuda` | softmax | fwd+bwd | 0.5874 ± 0.2974 | 0.9911 ± 0.2037 | 1.69× ⚠ |
+| `(1024, 32768)/float16/cuda` | softmax | fwd | 0.4345 ± 0.3410 | 0.7461 ± 0.3069 | 1.72× |
+| `(1024, 32768)/float16/cuda` | softmax | fwd+bwd | 1.6666 ± 0.2742 | 3.0948 ± 0.4174 | 1.86× |
+| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd | 0.1804 ± 0.0984 | 0.1749 ± 0.0430 | 0.97× |
+| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd+bwd | 0.4477 ± 0.0356 | 0.7163 ± 0.0140 | 1.60× |
+| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd | 0.5688 ± 0.2049 | 0.6765 ± 0.2625 | 1.19× |
+| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd+bwd | 1.8254 ± 0.0225 | 2.9075 ± 0.0117 | 1.59× |
+| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd | 0.3516 ± 0.1422 | 0.3786 ± 0.1107 | 1.08× |
+| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd+bwd | 0.8631 ± 0.5005 | 1.0378 ± 0.3851 | 1.20× |
+| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd | 0.4400 ± 0.3503 | 0.6267 ± 0.2631 | 1.42× |
+| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd+bwd | 2.3933 ± 0.3606 | 3.1836 ± 0.5055 | 1.33× |
 
 > Kernel time per iteration from the CUDA activity stream, median ± IQR over 7 traced batches of 200 after warm-up. `fwd+bwd` includes one `torch.autograd.grad` call. ⚠ marks rows where Python enqueue cost exceeds kernel time: the speedup is real for the kernels, but a training step at that shape would be stalled on the front end. See the CPU table.
 
-**Dispatch-bound rows:** `(4096, 1024)/float32/cuda` softmax fwd, `(4096, 1024)/float32/cuda` softmax fwd+bwd, `(8192, 2048)/float16/cuda` softmax fwd+bwd, `(4096, 1024)/float32/cuda` softmax_cuda fwd+bwd. Here Python costs more per iteration than the kernels do, so a training step at that shape would be limited by the front end. The kernel speedup is still what the GPU does; it just is not the number that would show up in an end-to-end training loop.
+**Dispatch-bound rows:** `(4096, 1024)/float32/cuda` softmax fwd, `(4096, 1024)/float32/cuda` softmax fwd+bwd, `(4096, 4096)/float32/cuda` softmax fwd+bwd, `(8192, 2048)/float16/cuda` softmax fwd+bwd. Here Python costs more per iteration than the kernels do, so a training step at that shape would be limited by the front end. The kernel speedup is still what the GPU does; it just is not the number that would show up in an end-to-end training loop.
 
 #### CPU dispatch cost
 
 | case | backend | phase | miniops (ms) | torch.softmax (ms) |
 |---|---|---|---:|---:|
-| `(4096, 1024)/float32/cuda` | softmax | fwd | 0.0858 | 0.0145 |
-| `(4096, 1024)/float32/cuda` | softmax | fwd+bwd | 1.0483 | 0.5606 |
-| `(4096, 4096)/float32/cuda` | softmax | fwd | 0.1127 | 0.0250 |
-| `(4096, 4096)/float32/cuda` | softmax | fwd+bwd | 0.5977 | 0.3854 |
-| `(8192, 2048)/float16/cuda` | softmax | fwd | 0.0945 | 0.0210 |
-| `(8192, 2048)/float16/cuda` | softmax | fwd+bwd | 0.8667 | 0.5295 |
-| `(1024, 32768)/float16/cuda` | softmax | fwd | 0.0978 | 0.0219 |
-| `(1024, 32768)/float16/cuda` | softmax | fwd+bwd | 0.5831 | 0.2492 |
-| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd | 0.0471 | 0.0196 |
-| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd+bwd | 0.7006 | 0.5577 |
-| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd | 0.0495 | 0.0205 |
-| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd+bwd | 0.2692 | 0.2401 |
-| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd | 0.0469 | 0.0197 |
-| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd+bwd | 0.3090 | 0.3147 |
-| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd | 0.0473 | 0.0200 |
-| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd+bwd | 0.2744 | 0.2422 |
+| `(4096, 1024)/float32/cuda` | softmax | fwd | 0.0963 | 0.0177 |
+| `(4096, 1024)/float32/cuda` | softmax | fwd+bwd | 0.8629 | 0.3380 |
+| `(4096, 4096)/float32/cuda` | softmax | fwd | 0.0954 | 0.0193 |
+| `(4096, 4096)/float32/cuda` | softmax | fwd+bwd | 0.9264 | 0.5678 |
+| `(8192, 2048)/float16/cuda` | softmax | fwd | 0.0997 | 0.0204 |
+| `(8192, 2048)/float16/cuda` | softmax | fwd+bwd | 0.8382 | 0.3419 |
+| `(1024, 32768)/float16/cuda` | softmax | fwd | 0.0933 | 0.0187 |
+| `(1024, 32768)/float16/cuda` | softmax | fwd+bwd | 0.5251 | 0.2323 |
+| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd | 0.0456 | 0.0189 |
+| `(4096, 1024)/float32/cuda` | softmax_cuda | fwd+bwd | 0.2338 | 0.2051 |
+| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd | 0.0447 | 0.0186 |
+| `(4096, 4096)/float32/cuda` | softmax_cuda | fwd+bwd | 0.2674 | 0.2342 |
+| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd | 0.0467 | 0.0191 |
+| `(8192, 2048)/float16/cuda` | softmax_cuda | fwd+bwd | 0.2715 | 0.2378 |
+| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd | 0.0452 | 0.0188 |
+| `(1024, 32768)/float16/cuda` | softmax_cuda | fwd+bwd | 0.2642 | 0.2330 |
 
 > Wall time per iteration without synchronising after each call. This is how fast Python can enqueue; when it is the larger of the two tables, that row's GPU time is bounded by dispatch.

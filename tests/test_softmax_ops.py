@@ -1,7 +1,5 @@
 """Operator-level behaviour: dispatch, layout handling, error paths."""
 
-from __future__ import annotations
-
 import pytest
 import torch
 

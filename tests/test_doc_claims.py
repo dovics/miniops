@@ -6,8 +6,6 @@ where the doc says they do (and only there), and the benchmark's inputs are the
 ones the doc describes.
 """
 
-from __future__ import annotations
-
 import pytest
 import torch
 

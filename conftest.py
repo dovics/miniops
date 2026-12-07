@@ -15,8 +15,6 @@ run dies with an OOM that looks like a kernel bug.  It passes in isolation and
 fails in the full run, which is the signature to watch for.
 """
 
-from __future__ import annotations
-
 import gc
 import os
 

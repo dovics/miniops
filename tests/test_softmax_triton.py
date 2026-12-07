@@ -1,7 +1,5 @@
 """Triton softmax: the full correctness matrix from ``specs.softmax.spec()``."""
 
-from __future__ import annotations
-
 import os
 
 import torch

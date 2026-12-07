@@ -1,7 +1,5 @@
 """Benchmark softmax: Triton and CUDA backends against ``torch.softmax``."""
 
-from __future__ import annotations
-
 import pathlib
 import sys
 
