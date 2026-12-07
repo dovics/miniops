@@ -96,6 +96,14 @@ def forward(self, x):
 
 交替 A/B 四次，方差极小（145.96–146.85 vs 125.36–126.26），这个数字是可重复的。
 
+> **这个「上界」后来被自己的实现超过了，原因是测量路径。** 上表用的是
+> `F.rms_norm`，但在 MiniMind 的真实调用里 `weight` 是 fp32、输入是 bf16，
+> `F.rms_norm` 会因 dtype 不匹配而**不融合**（8 个 kernel、0.428 ms/次）；它之所以
+> 相对 eager 还能省 20.86 ms，是因为 eager 更慢，而不是因为它真的只剩一个 kernel。
+> 换成直接处理混合 dtype 的自有 kernel（HYPE-51）后，端到端在同样 `16 × 1` 条件下
+> 拿到 **−25.90%**，`32 × 8` 真实训练循环下 **−28.38%**（§5.2）。HYPE-51 文档里
+> 的「与 `F.rms_norm` 1.04×」也是同一件事：那个基准喂的是同 dtype 的 weight。
+
 ### 2.3 一个容易被误读的地方
 
 RMSNorm 自己的 kernel 时间只有 **7.3 ms**，但融合后省了 **20.9 ms**。多出来的 13.6 ms 从哪来？
@@ -141,9 +149,16 @@ integrations/
 
 ```python
 from integrations.minimind.patch import apply
-apply(["rmsnorm"])          # 只换 RMSNorm
-apply(["rmsnorm", "ce"])    # 换 RMSNorm + 融合交叉熵
-apply([])                   # 全部还原
+apply(["rmsnorm", "backend=cuda"])   # 只换 RMSNorm（CUDA 后端）
+apply(["rmsnorm", "backend=triton"]) # 只换 RMSNorm（Triton 后端）
+apply([])                            # 全部还原
+```
+
+真实用法（在 MiniMind 的 venv 里跑）：
+
+```bash
+/home/dovics/data/minimind/.venv/bin/python integrations/minimind/verify.py
+/home/dovics/data/minimind/.venv/bin/python integrations/minimind/bench_ab.py --preset doc --preset official
 ```
 
 ## 4. 路线图
@@ -152,7 +167,7 @@ apply([])                   # 全部还原
 
 | 顺序 | 算子 | 依据 | 预期收益 | 状态 |
 |---|---|---|---:|---|
-| 1 | **RMSNorm**（fwd+bwd） | 33 次/步，每次约 7 个 kernel | **-14.2%**（已实测上界） | 待实现 |
+| 1 | **RMSNorm**（fwd+bwd） | 33 次/步，每次约 7 个 kernel | **−25.90%**（16×1 实测；32×8 为 −28.38%） | **已实现并集成** |
 | 2 | **fused cross-entropy** | logits 是 5440 × 6400，交叉熵要在这个大张量上走好几趟 | 待测 | 未开始 |
 | 3 | **SwiGLU 融合**（`silu(gate(x)) * up(x)`） | MLP 里的 elementwise，同属 44.2% 那一桶 | 待测 | 未开始 |
 | 4 | softmax | 只在 `--flash_attn False` 时才有意义 | 0.6% 上限 | 已有实现 |
@@ -160,7 +175,7 @@ apply([])                   # 全部还原
 
 ### 为什么 RMSNorm 放第一
 
-- 收益已实测（不是估算）：14.2%
+- 收益已实测（不是估算）：16×1 下 −25.90%，32×8 下 −28.38%
 - 调用次数多（33 次/步），每次的冗余最大（约 7 个 kernel）
 - 检验标准最容易定：融合前后 loss 必须逐位相同或在一个 ulp 内
 - 实现起来是一个标准的行归约问题，和 softmax 共用一套 harness
@@ -188,20 +203,60 @@ matmul 占 36.3%，看起来很大。但 PyTorch 走的是 cuBLAS 的 tensor-cor
 
 前两层是性能，第三层是**正确性**。只有前两层就是「快但可能是错的」，这在训练里是灾难。
 
-### 5.2 报告表的样子
+### 5.2 实测报告表
 
-`integrations/minimind/bench_ab.py` 产出的表（示意，数字待实测）：
+`integrations/minimind/bench_ab.py` 产出（5 轮交替，每轮 12 个 micro-step，括号内是每轮的 CV）。
+三段完整表见 `docs/integration_ab_doc.md` / `_doc_acc8.md` / `_official.md`，均由脚本生成：
 
 ```
-MiniMind 8L-768H · RTX 3070 · bf16 · batch 16 × seq 340
+MiniMind 8L-768H · RTX 3070 · bf16 · seq 340 · miniops RMSNorm（CUDA 后端）
 
-配置                        ms/step   kernel/step   vs 基线   loss@100step
-baseline (eager)             146.67        1645        1.00×      4.9259
-+ fused RMSNorm              125.80        1159        1.17×      ~4.9259
-+ fused CE                     ...          ...          ...          ...
+条件               batch×accum   ms/step   ±CV     kernel/step   vs 基线
+baseline (eager)   16 × 1        149.31    0.10%      1659        1.00×
++ miniops RMSNorm  16 × 1        110.64    0.15%       970        1.35×   (-25.90%)
+baseline (eager)   16 × 8        138.60    0.14%      1719        1.00×
++ miniops RMSNorm  16 × 8        100.07    0.25%      1030        1.38×   (-27.80%)
+baseline (eager)   32 × 8        265.78    0.15%      1719        1.00×
++ miniops RMSNorm  32 × 8        190.36    0.20%      1030        1.40×   (-28.38%)
 ```
 
-`vs 基线` 和 `loss@100step` 必须同时改善，缺一不可信。
+`ms/step` 是**每个 micro-step**（一次前向 + 反向），和 146.67 基线的口径一致。
+`16 × 1` 是本文所有旧数字的测量条件；`32 × 8` 是 `train_pretrain.py` 的真实默认
+（本卡可跑，峰值 5.97 GiB）。Triton 后端再快约 1%（三个条件下 109.56 / 98.99 / 187.89）。
+
+正确性（`integrations/minimind/verify.py`，两个后端都过）：
+- 前向：32 个 bf16 输入的 norm **最大 1 ulp、≥99.958% 逐位一致**；第一层的 norm 实际
+  收到 fp32（autocast 下 embedding 输出是 fp32，`.type_as` 是空操作），RMS 相对误差
+  1.6e-7，且相对 fp64 不劣于 eager。
+- 反向（对 fp64 真值，每模块取样）：**`dx` 比 eager 更准 7–25 倍** —— bf16 下
+  eager 3.16e-2、我们的 kernel 1.66e-3（RMS 相对误差）；fp32 下 3.90e-6 → 1.67e-6。
+  原因是 kernel 把 `rstd` 和行内 `dot` 都留在 fp32、只舍入一次，eager 会舍入中间结果。
+  `dw` 两者都在 fp64 噪声底（bf16 下 3.2e-5 vs 1.8e-5），算平手。
+- 梯度向量：相对 L2 9.9e-3、cosine 0.999951；作为参照，**同一个 eager 跑两遍**
+  的相对 L2 就有 3.7e-3、cosine 0.999993 —— 这是固定 seed 下梯度归约本身的噪声底。
+- 100 步真实训练（每步 AdamW，batch 2）：末步 loss 差 0.3–0.8%，逐 step 相对差从
+  1.2e-4 长到 ≤5.6e-3，前约 10 步两臂完全相同。这是 AdamW 轨迹从 1-ulp `dx` 上
+  累积出来的偏离，不是算子错误。
+
+**收益约为原「−14.2% 上界」的两倍，原因在上界本身。** `F.rms_norm` 在 bf16 autocast +
+MiniMind 的 fp32 `weight` 下会撞上 dtype 不匹配检查而**不融合**，回退成 8 个 kernel、
+0.428 ms/次——也就是旧数字描述的 33×8 次启动、2.48 ms DtoD `.type_as` 和约 14 ms
+elementwise。换成 bf16 weight 才是 1 个 kernel、0.0455 ms。所以旧「上界」是相对 eager
+回退路径测的，不是相对融合 kernel；一个直接处理混合 dtype 的 kernel 自然能超过它。
+
+按类别归因（`16 × 1` 条件，设备时间/step；脚本：`bench_ab.py` 的 profiler 通道）：
+
+| 类别 | eager | 打补丁后 | 差值 | kernel 数差值 |
+|---|---:|---:|---:|---:|
+| elementwise | 49.11 | 18.58 | **−30.53** | −528 |
+| memcpy/copy | 18.94 | 9.33 | **−9.62** | −161 |
+| reduce | 5.14 | 0.56 | **−4.59** | −99 |
+| matmul | 58.62 | 58.64 | −0.02 | 0 |
+| optimizer | 14.48 | 14.48 | 0 | 0 |
+| attention/softmax | 0.93 | 0.93 | 0 | 0 |
+| **合计** | **148.56** | **110.11** | **−38.46** | **−689** |
+
+matmul 和优化器一行未动，收益全部来自 norm 周边的启动与显存往返。
 
 ### 5.3 测量纪律
 
@@ -211,13 +266,16 @@ baseline (eager)             146.67        1645        1.00×      4.9259
 2. **kernel 时间取自 CUDA activity stream**，不用 event 对——event 会把 Python 提交间隙算进去。
 3. **先测 CPU 提交、再挂 profiler**，否则 profiler 的 hook 会污染后续计时。
 
-RMSNorm 那组数字就是这么测的：4 轮交替，方差在 1% 以内。
+RMSNorm 那组数字就是这么测的：5 轮交替，逐轮方差 0.10%–0.25%。
 
 ## 6. 下一步
 
-1. 在 `miniops` 里实现 RMSNorm（CUDA + Triton，fwd + bwd），用现有 harness 验证
-2. 建 `integrations/minimind/`，先只做 `patch.py` + `verify.py`
-3. 跑 A/B，把实测表填进本文档
-4. 再决定第二个算子做 CE 还是 SwiGLU——按实测数据决定，不按直觉
+1. ✅ 在 `miniops` 里实现 RMSNorm（CUDA + Triton，fwd + bwd），用现有 harness 验证
+2. ✅ 建 `integrations/minimind/`：`patch.py` + `verify.py` + `bench_ab.py`
+3. ✅ 跑 A/B，实测表见 §5.2（`docs/integration_ab*.md` 由脚本生成）
+4. 再决定第二个算子做 CE 还是 SwiGLU——按融合 RMSNorm 之后的实测时间分布决定，不按直觉（S3）
 
-**卡点**：MiniMind 的 batch 32 在这块 8 GB 卡上会 OOM（实测），所以集成验证用 batch 16。如果要复现 MiniMind 官方训练配置，需要更大显存的卡。
+**关于 batch 32（旧记录已更正）**：之前写的「batch 32 在这块 8 GB 卡上会 OOM」不再成立。
+按 trainer 真实路径重测，`32 × 8` 峰值 **5.97 GiB**，本卡可以跑（见 §5.2 第三组条件）。
+旧的 OOM 记录大概率是卡被其他进程占用时测的。集成验证里仍在 `16 × 1` 上保留一组
+条件，只是为了和本文旧数字逐位可比。

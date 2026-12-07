@@ -1,0 +1,137 @@
+"""The integration layer's contract, asserted rather than described.
+
+``verify.py`` and ``bench_ab.py`` need MiniMind's venv (``transformers``,
+``datasets``, a 1.3 GB dataset); these tests pin the parts that do not:
+
+* specification parsing and validation (a typo in an operator name must fail
+  loudly, not silently apply nothing);
+* the reversibility contract — ``apply([])`` restores the original function,
+  toggling is idempotent, and a backend switch is one assignment;
+* the batch builder's shape: one entry per micro-step, never
+  ``batch_size × accumulation_steps`` samples in one forward (the bug that OOM'd
+  the card).
+
+They use a stand-in class with the same ``forward`` lookup semantics as
+MiniMind's ``RMSNorm`` rather than importing MiniMind, so they run in miniops'
+own venv in CI.
+"""
+
+import pytest
+import torch
+
+from integrations.minimind import _env
+from integrations.minimind import patch
+
+
+class FakeNorm(torch.nn.Module):
+    """Same class-level ``forward`` dispatch MiniMind's ``RMSNorm`` relies on."""
+
+    def __init__(self, dim):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.ones(dim))
+        self.eps = 1e-6
+
+    def forward(self, x):  # replaced / restored by ``patch.apply``
+        return (self.weight * (x.float() * torch.rsqrt(
+            x.float().pow(2).mean(-1, keepdim=True) + self.eps))).type_as(x)
+
+
+class _FakeModule:
+    RMSNorm = FakeNorm
+
+
+@pytest.fixture
+def patched(monkeypatch):
+    """Point the patch at the stand-in class and restore afterwards."""
+    original_forward = FakeNorm.forward
+    monkeypatch.setattr(patch, "_model_module", lambda: _FakeModule)
+    monkeypatch.setattr(patch, "_ORIGINAL", None)
+    monkeypatch.setattr(patch, "_STATE", patch.PatchState())
+    yield
+    FakeNorm.forward = original_forward
+    patch._ORIGINAL = None
+    patch._STATE = patch.PatchState()
+
+
+def test_resolve_accepts_backend_anywhere_in_the_list():
+    assert patch.resolve([]) == patch.PatchState((), "triton")
+    assert patch.resolve(["rmsnorm"]) == patch.PatchState(("rmsnorm",), "triton")
+    assert patch.resolve(["backend=cuda", "rmsnorm"]) == patch.PatchState(("rmsnorm",), "cuda")
+    assert patch.resolve(["all"]) == patch.PatchState(("rmsnorm",), "triton")
+
+
+@pytest.mark.parametrize("bad", [["rmsnormm"], ["backend=fly"], ["ce"]])
+def test_resolve_rejects_unknown_names(bad):
+    with pytest.raises(ValueError):
+        patch.resolve(bad)
+
+
+def test_apply_is_reversible_and_idempotent(patched):
+    eager = FakeNorm.forward
+    assert patch.apply(["rmsnorm"]) == patch.PatchState(("rmsnorm",), "triton")
+    assert FakeNorm.forward is not eager
+    # Re-applying starts from the pristine function, not from the patched one:
+    # a patch stacked on a patch would silently double-wrap.
+    once = FakeNorm.forward
+    patch.apply(["rmsnorm"])
+    assert FakeNorm.forward is not once or FakeNorm.forward.__name__.startswith("miniops_")
+
+    patch.apply([])
+    assert FakeNorm.forward is eager, "apply([]) must restore the original function object"
+    # And toggling twice is still clean.
+    patch.apply(["rmsnorm"])
+    patch.apply([])
+    assert FakeNorm.forward is eager
+
+
+def test_backend_switch_and_output_equivalence(patched):
+    """Both backends installed by ``apply`` compute what eager computes.
+
+    Dispatched on a CUDA tensor: the Triton op falls back to a pure-PyTorch
+    path on CPU, which would make this test assert nothing about the backend
+    it names.  Skipped without a GPU for that reason.
+    """
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA for the backend dispatch")
+    x = torch.randn(4, 32, device="cuda", dtype=torch.bfloat16)
+    mod = FakeNorm(32)
+    mod = mod.cuda()
+    patch.apply([])
+    eager = mod(x)
+    for backend in ("triton", "cuda"):
+        patch.apply(["rmsnorm", f"backend={backend}"])
+        ours = mod(x)
+        # Both kernels round to bf16 once, from the same fp32 intermediate, so
+        # this is exact — it is the contract verify.py relies on at 33 modules.
+        assert torch.equal(ours, eager), f"{backend} output is not bit-identical to eager"
+    patch.apply([])
+
+
+def test_batches_are_one_micro_batch_each(monkeypatch):
+    """A preset's accumulation must not inflate the per-forward batch.
+
+    The 32×8 loop OOM'd the card because one entry held 32×8 samples; the GPU
+    only ever sees micro-batches of ``batch_size``.
+
+    The dataset is stubbed out: this asserts the *packing*, and the real rows
+    need MiniMind's venv and a 1.3 GB JSONL.
+    """
+    rows = [[(i * 7 + j) % 100 for j in range(_env.SEQ_LEN)] for i in range(4096)]
+    monkeypatch.setattr(_env, "tokenize_rows", lambda n=0: rows)
+    monkeypatch.setattr(_env, "pad_id", lambda: 0)
+
+    cfg = _env.preset("doc_acc8")
+    batches = _env.build_batches(cfg, seed=0, steps=3)
+    assert len(batches) == 3
+    for ids, labels in batches:
+        assert ids.shape == (cfg["batch_size"], cfg["seq_len"])
+        assert labels.shape == ids.shape
+        assert torch.all((labels == -100) | (labels == ids))
+        assert torch.all((labels == -100) == (ids == 0))
+
+
+def test_presets_name_the_loop_they_measure():
+    assert _env.preset("official")["accumulation_steps"] == 8
+    assert _env.preset("doc")["accumulation_steps"] == 1
+    for name in _env.PRESETS:
+        assert _env.preset(name)["seq_len"] == 340
