@@ -108,8 +108,8 @@ is reproducible.
 > fp32 and the input bf16, so `F.rms_norm` trips a dtype-mismatch check and **does not
 > fuse** (8 kernels, 0.428 ms/call). It still saved 20.86 ms only because eager is slower
 > still — not because it had been reduced to one kernel. With a kernel that handles the
-> mixed dtype directly (HYPE-51) the end-to-end gain is **−25.90%** at the same `16 × 1`
-> condition and **−28.38%** on the real `32 × 8` training loop (§5.2). The "1.04× vs
+> mixed dtype directly (HYPE-51) the end-to-end gain is **−25.91%** at the same `16 × 1`
+> condition and **−28.41%** on the real `32 × 8` training loop (§5.2). The "1.04× vs
 > `F.rms_norm`" in the HYPE-51 docs is the same story: that benchmark feeds a same-dtype
 > weight.
 
@@ -182,7 +182,7 @@ how it will be verified.
 
 | order | operator | basis | expected gain | status |
 |---|---|---|---:|---|
-| 1 | **RMSNorm** (fwd+bwd) | 33 calls/step, ~7 kernels each | **−25.90%** (16×1 measured; −28.38% at 32×8) | **implemented and integrated** |
+| 1 | **RMSNorm** (fwd+bwd) | 33 calls/step, ~7 kernels each | **−25.91%** (16×1 measured; −28.41% at 32×8) | **implemented and integrated** |
 | 2 | **fused cross-entropy** | logits are 5440 × 6400; CE walks that tensor several times | to be measured | not started |
 | 3 | **SwiGLU fusion** (`silu(gate(x)) * up(x)`) | MLP elementwise, same 44.2% bucket | to be measured | not started |
 | 4 | softmax | only relevant with `--flash_attn False` | 0.6% ceiling | implemented |
@@ -190,7 +190,7 @@ how it will be verified.
 
 ### Why RMSNorm is first
 
-- The gain is measured, not estimated: −25.90% at 16×1, −28.38% at 32×8
+- The gain is measured, not estimated: −25.91% at 16×1, −28.41% at 32×8
 - It is called often (33×/step) and each call carries the most redundancy (~7 kernels)
 - The acceptance criterion is the easiest to state: loss must be bit-identical, or within
   one ulp, before and after
@@ -232,18 +232,18 @@ per-round CV in the tables). The three generated tables are
 MiniMind 8L-768H · RTX 3070 · bf16 · seq 340 · miniops RMSNorm (CUDA backend)
 
 condition         batch×accum   ms/step   ±CV     kernels/step   vs base
-baseline (eager)  16 × 1        149.31    0.10%      1659        1.00×
-+ miniops RMSNorm 16 × 1        110.64    0.15%       970        1.35×   (−25.90%)
-baseline (eager)  16 × 8        138.60    0.14%      1719        1.00×
-+ miniops RMSNorm 16 × 8        100.07    0.25%      1030        1.38×   (−27.80%)
-baseline (eager)  32 × 8        265.78    0.15%      1719        1.00×
-+ miniops RMSNorm 32 × 8        190.36    0.20%      1030        1.40×   (−28.38%)
+baseline (eager)  16 × 1        149.10    0.16%      1659        1.00×
++ miniops RMSNorm 16 × 1        110.47    0.18%       970        1.35×   (−25.91%)
+baseline (eager)  16 × 8        138.70    0.12%      1719        1.00×
++ miniops RMSNorm 16 × 8        100.07    0.12%      1030        1.39×   (−27.85%)
+baseline (eager)  32 × 8        265.65    0.20%      1719        1.00×
++ miniops RMSNorm 32 × 8        190.19    0.18%      1030        1.40×   (−28.41%)
 ```
 
 `ms/step` is **per micro-step** (one forward + backward), the unit the 146.67 baseline
 was quoted in. `16 × 1` is the condition every earlier number in this doc was measured
 under; `32 × 8` is `train_pretrain.py`'s real default (it fits at 5.97 GiB peak). The
-Triton backend is a further ~1% faster (109.56 / 98.99 / 187.89 across the three).
+Triton backend is a further ~1% faster (109.36 / 98.99 / 187.94 across the three).
 
 Correctness (`integrations/minimind/verify.py`, both backends pass):
 - Forward: the 32 norms that receive **bf16** are within **1 ulp, ≥99.958%

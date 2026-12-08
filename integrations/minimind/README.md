@@ -70,12 +70,12 @@ Full tables: `docs/integration_ab*.md` (generated). CUDA backend:
 
 | condition | baseline ms/micro-step | + miniops RMSNorm | gain | kernels |
 |---|---:|---:|---:|---|
-| `doc` 16×1 | 149.31 | **110.64** | **−25.90%** | 1659 → 970 |
-| `doc_acc8` 16×8 | 138.60 | **100.07** | **−27.80%** | 1719 → 1030 |
-| `official` 32×8 | 265.78 | **190.36** | **−28.38%** | 1719 → 1030 |
+| `doc` 16×1 | 149.10 | **110.47** | **−25.91%** | 1659 → 970 |
+| `doc_acc8` 16×8 | 138.70 | **100.07** | **−27.85%** | 1719 → 1030 |
+| `official` 32×8 | 265.65 | **190.19** | **−28.41%** | 1719 → 1030 |
 
 Per-round variance is 0.10–0.25% (CV) — well inside the 1% bar. Triton is a
-further ~1% faster than CUDA here (109.56 / 98.99 / 187.89).
+further ~1% faster than CUDA here (109.36 / 98.99 / 187.94).
 
 **The gain is roughly twice the documented −14.2% upper bound, and the upper
 bound is why.** `F.rms_norm(x, shape, weight)` under bf16 autocast with

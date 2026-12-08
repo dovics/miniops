@@ -4,9 +4,9 @@ MiniMind 8L-768H · RTX 3070 · bf16 · batch 16 × accum 1 × seq 340 · 5 alte
 
 配置                     ms/step   ±CV      kernel/step   vs 基线   loss@1    loss@50   loss@100
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-baseline (eager)           149.31   0.10%         1659     1.00×     8.9020    8.8697    8.9076
-+ miniops RMSNorm (CUDA)   110.64   0.15%          970     1.35×     8.9018    8.8700    8.9076
-+ miniops RMSNorm (Triton)   109.56   0.23%         1003     1.36×     8.9015    8.8701    8.9076
+baseline (eager)           149.10   0.16%         1659     1.00×     8.9020    8.8697    8.9076
++ miniops RMSNorm (CUDA)   110.47   0.18%          970     1.35×     8.9018    8.8700    8.9076
++ miniops RMSNorm (Triton)   109.36   0.15%         1003     1.36×     8.9015    8.8701    8.9076
 
-CUDA backend: +38.67 ms/micro-step (+25.90%), +689 kernels/micro-step.
-Device time: eager 148.69 ms, patched 110.23 ms (gap to wall clock = Python enqueue + allocator).
+CUDA backend: +38.63 ms/micro-step (+25.91%), +689 kernels/micro-step.
+Device time: eager 148.62 ms, patched 110.15 ms (gap to wall clock = Python enqueue + allocator).
