@@ -26,6 +26,7 @@ PyTorch counterpart, so a model can swap it in without other changes.
 - [softmax](docs/ops/softmax.md) — memory-bound reductions, online log-sum-exp, the dispatch-bound caveat
 - [rmsnorm](docs/ops/rmsnorm.md) — the first operator written against a real training loop; one-ulp bf16 agreement with MiniMind's eager form
 - [MiniMind integration plan](docs/integration.md) — measured breakdown of a real training step, and which operators are worth wiring in (Chinese: [integration_zh.md](docs/integration_zh.md))
+- [MiniMind integration layer](integrations/minimind/README.md) — the patch / verify / A/B harness, and the measured end-to-end gain (Chinese: [README_zh.md](integrations/minimind/README_zh.md))
 
 ## Layout
 
@@ -41,7 +42,10 @@ tests/         pytest suites (spec-driven)
 benches/       benchmark entry points
 tools/         Nsight Compute driver script
 docs/ops/      per-operator write-ups (en + zh), generated benchmark tables
+integrations/  external monkey-patch layers for models that use these operators
 ```
+
+Every doc ships in both languages — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Setup
 

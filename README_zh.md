@@ -20,6 +20,7 @@
 - [softmax](docs/ops/softmax_zh.md)
 - [rmsnorm](docs/ops/rmsnorm_zh.md) —— 第一个对着真实训练循环写的算子；与 MiniMind 的 eager 写法在 bf16 下差一个 ulp 以内
 - [MiniMind 集成方案](docs/integration_zh.md) —— 实测 MiniMind 训练步的时间去向，以及按收益排序的算子接入路线（[English](docs/integration.md)）
+- [MiniMind 集成层](integrations/minimind/README_zh.md) —— patch / verify / A/B 三件套，以及端到端实测收益（[English](integrations/minimind/README.md)）
 
 ## 目录结构
 
@@ -35,7 +36,10 @@ tests/             pytest 测试（由 spec 驱动）
 benches/           基准测试入口
 tools/             Nsight Compute 剖析脚本
 docs/ops/          每个算子的原理讲解（中英双语）与生成的性能表
+integrations/     给使用这些算子的模型用的外部 monkey-patch 层
 ```
+
+所有文档都出中英两份 —— 约定写在 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 环境准备
 

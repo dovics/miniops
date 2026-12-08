@@ -225,7 +225,7 @@ baseline (eager)   32 × 8        265.65    0.20%      1719        1.00×
 （本卡可跑，峰值 5.97 GiB）。Triton 后端再快约 1%（三个条件下 109.36 / 98.99 / 187.94）。
 
 正确性（`integrations/minimind/verify.py`，两个后端都过）：
-- 前向：32 个 bf16 输入的 norm **最大 1 ulp、≥99.958% 逐位一致**；第一层的 norm 实际
+- 前向：32 个 bf16 输入的 norm **最大 1 ulp、≥99.9958% 逐位一致**；第一层的 norm 实际
   收到 fp32（autocast 下 embedding 输出是 fp32，`.type_as` 是空操作），RMS 相对误差
   1.6e-7，且相对 fp64 不劣于 eager。
 - 反向（对 fp64 真值，每模块取样）：**`dx` 比 eager 更准 7–25 倍** —— bf16 下

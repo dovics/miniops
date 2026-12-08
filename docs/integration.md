@@ -246,7 +246,7 @@ under; `32 × 8` is `train_pretrain.py`'s real default (it fits at 5.97 GiB peak
 Triton backend is a further ~1% faster (109.36 / 98.99 / 187.94 across the three).
 
 Correctness (`integrations/minimind/verify.py`, both backends pass):
-- Forward: the 32 norms that receive **bf16** are within **1 ulp, ≥99.958%
+- Forward: the 32 norms that receive **bf16** are within **1 ulp, ≥99.9958%
   bit-identical**; the first block's norm receives **fp32** (autocast leaves the embedding
   output fp32, so `.type_as` is a no-op) — 1.6e-7 RMS relative error, and against an fp64
   oracle no further off than eager.

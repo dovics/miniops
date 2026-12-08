@@ -1,5 +1,7 @@
 # MiniMind integration layer
 
+[中文版](README_zh.md)
+
 Monkey-patch miniops operators into MiniMind's training loop, prove they compute
 the same thing, and measure the difference with an alternating A/B benchmark.
 Nothing here edits MiniMind: the patch replaces the `forward` of the `RMSNorm`
@@ -13,6 +15,7 @@ integrations/minimind/
   bench_ab.py    alternating A/B, kernel counts from the CUDA activity stream
   _env.py        paths, interpreter, dataset/batch construction
   README.md      this file
+  README_zh.md   本文件的中文版
 ```
 
 ## Interpreter
@@ -39,7 +42,8 @@ $MINIMIND/.venv/bin/python integrations/minimind/verify.py
 
 # A/B benchmark, 5 alternating rounds per condition (~2–3 min each)
 for p in doc doc_acc8 official; do
-  $MINIMIND/.venv/bin/python integrations/minimind/bench_ab.py --preset $p       --rounds 5 --write docs/integration_ab_$p.md
+  $MINIMIND/.venv/bin/python integrations/minimind/bench_ab.py --preset $p \
+      --rounds 5 --write docs/integration_ab_$p.md
 done
 ```
 
@@ -109,7 +113,7 @@ conversion left to blame either (the output dtype is written by the kernel).
 
 * 33/33 instances reached by the class patch.
 * Per-module forward on the tensors each instance actually saw:
-  **32 bf16 inputs: max 1 ulp, ≥99.999% bit-identical**; the first block's norm
+  **32 bf16 inputs: max 1 ulp, ≥99.9958% bit-identical**; the first block's norm
   receives **fp32** (autocast leaves the embedding output fp32, so `.type_as`
   is a no-op there) — 2.4e-7 max relative error, and measured against an fp64
   oracle ours is no further off than eager.
