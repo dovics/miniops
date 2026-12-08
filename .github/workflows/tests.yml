@@ -18,11 +18,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+          # The CPU torch wheel does not bundle Triton, and every op in this
+          # repo imports it at module level.  Without this line `import
+          # miniops` fails on a CPU runner even though nothing here has a GPU.
+          # Triton's interpreter is what runs the kernels below.
+          pip install triton
           pip install pytest numpy ninja
       - name: Import guard
         # Must succeed with no GPU and no nvcc: the CUDA path is optional and
         # must never make `import miniops` fail.
-        run: python -c "import miniops, miniops.ops.softmax, miniops.cuda_ext; print(miniops.__version__)"
+        run: python -c "import miniops, miniops.ops.softmax, miniops.ops.rmsnorm, miniops.cuda_ext; print(miniops.__version__)"
       - name: Run tests
         # No GPU here, so the Triton kernel runs through its CPU interpreter.
         # Cases it cannot represent — fp16/bf16/fp64, which the interpreter

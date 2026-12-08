@@ -70,7 +70,12 @@ def load_cuda_ext():
     try:
         _LOADED = load(
             name="miniops_cuda",
-            sources=[str(_CSRC / "softmax.cu")],
+            # module.cu holds the single PYBIND11_MODULE block; the rest only bind.
+            sources=[
+                str(_CSRC / "module.cu"),
+                str(_CSRC / "softmax.cu"),
+                str(_CSRC / "rmsnorm.cu"),
+            ],
             extra_cuda_cflags=["-O3", "--use_fast_math", "-lineinfo"],
             verbose=os.environ.get("MINIOPS_VERBOSE_BUILD", "0") == "1",
         )

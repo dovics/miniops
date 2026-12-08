@@ -16,12 +16,15 @@ copied or vendored.
 | operator | backends | forward | backward | benchmark |
 |---|---|---|---|---|
 | softmax | CUDA, Triton | yes | yes | yes |
+| rmsnorm | CUDA, Triton | yes | yes | yes |
 
 Each operator is a `torch.autograd.Function` with the same signature as its
 PyTorch counterpart, so a model can swap it in without other changes.
 
 ## Docs
 
+- [softmax](docs/ops/softmax.md) — memory-bound reductions, online log-sum-exp, the dispatch-bound caveat
+- [rmsnorm](docs/ops/rmsnorm.md) — the first operator written against a real training loop; one-ulp bf16 agreement with MiniMind's eager form
 - [MiniMind integration plan](docs/integration.md) — measured breakdown of a real training step, and which operators are worth wiring in (Chinese: [integration_zh.md](docs/integration_zh.md))
 
 ## Layout
@@ -33,7 +36,7 @@ miniops/
   ops/         public autograd.Function wrappers, one module per op
   triton_kernels/  Triton kernels
   specs/       per-op shape/dtype matrix shared by tests and benchmarks
-csrc/          CUDA kernels
+csrc/          CUDA kernels (module.cu holds the single PYBIND11_MODULE block)
 tests/         pytest suites (spec-driven)
 benches/       benchmark entry points
 tools/         Nsight Compute driver script
@@ -58,6 +61,7 @@ and everything else still runs.
 ```bash
 pytest -q                      # full matrix on a GPU box
 python benches/softmax.py      # correctness-adjacent perf table
+python benches/rmsnorm.py      # ditto, against F.rms_norm
 python benches/softmax.py --markdown --no-backward
 tools/ncu_profile.sh softmax forward
 ```

@@ -11,12 +11,14 @@
 | 算子 | 实现 | 前向 | 反向 | 基准测试 |
 |---|---|---|---|---|
 | softmax | CUDA、Triton | 有 | 有 | 有 |
+| rmsnorm | CUDA、Triton | 有 | 有 | 有 |
 
 每个算子都是 `torch.autograd.Function`，签名与对应的 PyTorch 接口一致，模型里可以直接替换、不用改别的地方。
 
 ## 文档
 
 - [softmax](docs/ops/softmax_zh.md)
+- [rmsnorm](docs/ops/rmsnorm_zh.md) —— 第一个对着真实训练循环写的算子；与 MiniMind 的 eager 写法在 bf16 下差一个 ulp 以内
 - [MiniMind 集成方案](docs/integration_zh.md) —— 实测 MiniMind 训练步的时间去向，以及按收益排序的算子接入路线（[English](docs/integration.md)）
 
 ## 目录结构
@@ -28,7 +30,7 @@ miniops/
   ops/             对外暴露的 autograd.Function 封装，一个算子一个模块
   triton_kernels/  Triton kernel
   specs/           每个算子的 shape/dtype 矩阵，测试和基准共用
-csrc/              CUDA kernel
+csrc/              CUDA kernel（module.cu 持有唯一的 PYBIND11_MODULE 块）
 tests/             pytest 测试（由 spec 驱动）
 benches/           基准测试入口
 tools/             Nsight Compute 剖析脚本
@@ -51,6 +53,7 @@ source .venv/bin/activate
 ```bash
 pytest -q                      # 有 GPU 时跑完整矩阵
 python benches/softmax.py      # 性能对比表
+python benches/rmsnorm.py      # 同上，对着 F.rms_norm
 python benches/softmax.py --markdown --no-backward
 tools/ncu_profile.sh softmax forward
 ```

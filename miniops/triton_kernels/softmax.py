@@ -20,6 +20,8 @@ from __future__ import annotations
 import triton
 import triton.language as tl
 
+from ._config import num_warps
+
 __all__ = ["softmax_fwd_kernel", "softmax_bwd_kernel"]
 
 
@@ -90,20 +92,6 @@ def softmax_bwd_kernel(
     tl.store(DX + row * stride_dxm + offs, dx.to(DX.dtype.element_ty), mask=mask)
 
 
-def _num_warps(block: int) -> int:
-    """Warps per row.  Measured on an RTX 3070; re-sweep on other hardware.
-
-    4 warps wins for rows up to 2048; 32768-element rows need 8 to keep the
-    reduction off the critical path.  ``benches/softmax.py --sweep`` re-derives
-    this table.
-    """
-    if block >= 4096:
-        return 8
-    if block >= 256:
-        return 4
-    return 1
-
-
 def launch_forward(x, out) -> None:
     """Dispatch the forward kernel over an already-flattened [M, N] view."""
     m, n = x.shape
@@ -117,7 +105,7 @@ def launch_forward(x, out) -> None:
         x.stride(0),
         out.stride(0),
         BLOCK=block,
-        num_warps=_num_warps(block),
+        num_warps=num_warps(block),
     )
 
 
@@ -135,5 +123,5 @@ def launch_backward(dy, x, dx) -> None:
         x.stride(0),
         dx.stride(0),
         BLOCK=block,
-        num_warps=_num_warps(block),
+        num_warps=num_warps(block),
     )
