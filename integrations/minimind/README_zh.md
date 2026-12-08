@@ -9,7 +9,7 @@
 
 ```
 integrations/minimind/
-  patch.py       apply(["rmsnorm", "backend=cuda"]) / apply([]) —— 可逆
+  patch.py       apply(["rmsnorm"]) / apply(["rmsnorm", "backend=cuda"]) / apply([]) —— 可逆
   verify.py      逐模块 ulp 对比 + 100 步 loss/梯度一致性
   bench_ab.py    交替 A/B，kernel 数取自 CUDA activity stream
   _env.py        路径、解释器、数据集与 batch 构造
@@ -18,6 +18,19 @@ integrations/minimind/
 ```
 
 ## 解释器
+
+两种实现都有，patch 进哪一种是显式选择的：
+
+```python
+apply(["rmsnorm"])                    # Triton —— 默认
+apply(["rmsnorm", "backend=cuda"])    # 自己手写的 CUDA 扩展
+apply([])                             # 还原成 eager
+```
+
+默认是 **Triton**，因为它不需要 CUDA 工具链、任何解释器都能跑；在 MiniMind 的
+shape 下端到端两者相差约 1% 以内。本文档和 `docs/integration*.md` 里的**每一个数字
+都是用 CUDA 测的**（`bench_ab.py` 会同时跑 eager / CUDA / Triton 三臂，生成表里
+两者都在）。
 
 模型跑在 **MiniMind 自己的 venv** 里（`/home/dovics/data/minimind/.venv`，
 Python 3.13.3、torch 2.15.0+cu132、Triton 3.9.0）——只有它装了 `transformers` 和

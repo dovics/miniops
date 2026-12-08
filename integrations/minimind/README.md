@@ -10,7 +10,7 @@ Nothing here edits MiniMind: the patch replaces the `forward` of the `RMSNorm`
 
 ```
 integrations/minimind/
-  patch.py       apply(["rmsnorm", "backend=cuda"]) / apply([]) — reversible
+  patch.py       apply(["rmsnorm"]) / apply(["rmsnorm", "backend=cuda"]) / apply([]) — reversible
   verify.py      per-module ulp comparison + 100-step loss/gradient equivalence
   bench_ab.py    alternating A/B, kernel counts from the CUDA activity stream
   _env.py        paths, interpreter, dataset/batch construction
@@ -19,6 +19,20 @@ integrations/minimind/
 ```
 
 ## Interpreter
+
+Both backends are implemented; which one gets patched in is an explicit choice:
+
+```python
+apply(["rmsnorm"])                    # Triton — the default
+apply(["rmsnorm", "backend=cuda"])    # our hand-written CUDA extension
+apply([])                             # back to eager
+```
+
+The default is **Triton**, because it needs no CUDA toolchain and therefore works
+in any interpreter; the two are within ~1% of each other end to end at MiniMind's
+shapes. Every number in this README and in `docs/integration*.md` was measured
+with **CUDA** (`bench_ab.py` runs all three arms — eager, CUDA, Triton — so the
+generated tables show both).
 
 The model runs in **MiniMind's own venv** (`/home/dovics/data/minimind/.venv`,
 Python 3.13.3, torch 2.15.0+cu132, Triton 3.9.0) — it is the only one with

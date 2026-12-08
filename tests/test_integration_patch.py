@@ -60,6 +60,44 @@ def test_resolve_accepts_backend_anywhere_in_the_list():
     assert patch.resolve(["all"]) == patch.PatchState(("rmsnorm",), "triton")
 
 
+def test_the_default_backend_is_triton_not_an_accident():
+    """``apply(["rmsnorm"])`` must resolve to a documented backend.
+
+    The docs tell a reader that the bare form is Triton and that every measured
+    number used CUDA, so a silent change here would make both statements false.
+    Both backends are implemented — this pins which one the short form selects.
+    """
+    assert patch.PatchState().backend == "triton"
+    assert patch.resolve(["rmsnorm"]).backend == "triton"
+    assert patch.resolve(["rmsnorm"], backend="cuda").backend == "cuda"
+
+
+def test_both_backends_are_reachable():
+    """The two implementations are independent ops, not one dispatch branch."""
+    import importlib
+
+    triton_mod = importlib.import_module("miniops.ops.rmsnorm")
+    cuda_mod = importlib.import_module("miniops.ops.rmsnorm_cuda")
+
+    assert triton_mod.rmsnorm is not cuda_mod.rmsnorm_cuda
+    assert triton_mod.rmsnorm.__module__ == "miniops.ops.rmsnorm"
+    assert cuda_mod.rmsnorm_cuda.__module__ == "miniops.ops.rmsnorm_cuda"
+
+
+def test_installed_forward_really_dispatches_to_the_named_backend(patched):
+    """Name on ``apply`` == module the closure calls, not just a label."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA for the backend dispatch")
+    for backend, expected in (("cuda", "miniops.ops.rmsnorm_cuda"),
+                              ("triton", "miniops.ops.rmsnorm")):
+        patch.apply(["rmsnorm", f"backend={backend}"])
+        fn = FakeNorm.forward
+        assert fn.__name__ == f"miniops_{backend}_forward"
+        called = fn.__closure__[0].cell_contents
+        assert called.__module__ == expected, (backend, called.__module__)
+    patch.apply([])
+
+
 @pytest.mark.parametrize("bad", [["rmsnormm"], ["backend=fly"], ["ce"]])
 def test_resolve_rejects_unknown_names(bad):
     with pytest.raises(ValueError):

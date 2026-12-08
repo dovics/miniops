@@ -50,6 +50,11 @@ _BACKENDS = ("triton", "cuda")
 @dataclass(frozen=True)
 class PatchState:
     active: tuple[str, ...] = ()
+    #: Triton is the default because it is the backend MiniMind's venv can run
+    #: without a CUDA toolchain — the Python-only path is the one that always
+    #: exists.  The two are within ~1% of each other end to end at MiniMind's
+    #: shapes (see README), so the default is not a performance statement.
+    #: ``apply(["rmsnorm", "backend=cuda"])`` selects the CUDA extension.
     backend: str = "triton"
 
     def __str__(self) -> str:
