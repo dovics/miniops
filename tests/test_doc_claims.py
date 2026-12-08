@@ -10,8 +10,11 @@ import pytest
 import torch
 
 from miniops.harness.benchmarks import _kernel_ms
+from miniops.ops.rmsnorm import rmsnorm as rmsnorm_triton
+from miniops.ops.rmsnorm_cuda import rmsnorm_cuda
 from miniops.ops.softmax import softmax as softmax_triton
 from miniops.ops.softmax_cuda import softmax_cuda
+from miniops.specs.rmsnorm import spec as rmsnorm_spec
 from miniops.specs.softmax import spec
 
 # These assert timing facts, so they need real horsepower: the Triton
@@ -123,3 +126,65 @@ def test_backward_beats_torch(backend):
     a = _kernel_ms(ours, 50)
     b = _kernel_ms(theirs, 50)
     assert a < b * 0.85, f"{a:.4f} ms vs torch {b:.4f} ms — less than the claimed 1.15x"
+
+
+# ---------------------------------------------------------------------------
+# rmsnorm
+#
+# The doc's headline claims are structural (one ulp, a real speedup on the two
+# MiniMind shapes) rather than a transcription of the generated table, so they
+# are asserted as ratios with slack — the same discipline as the softmax claims
+# above. The full table lives in docs/ops/rmsnorm_bench.md and is regenerated,
+# never hand-edited.
+# ---------------------------------------------------------------------------
+
+
+def test_every_rmsnorm_bench_case_is_in_the_correctness_matrix():
+    """A benchmarked shape that is never correctness-checked measures being wrong."""
+    s = rmsnorm_spec("triton")
+    checked = {(c.shape, c.dtype) for c in s.fwd_cases}
+    for case in s.bench_cases:
+        assert (case.shape, case.dtype) in checked, (
+            f"bench shape {case.shape}/{case.dtype} has no forward correctness case"
+        )
+
+
+@needs_cuda
+@pytest.mark.parametrize("backend", [rmsnorm_triton, rmsnorm_cuda], ids=["triton", "cuda"])
+def test_rmsnorm_forward_beats_torch_on_the_narrow_row(backend):
+    """The doc's 3x claim: a 96-wide row is where torch's block-per-row geometry hurts.
+
+    Asserted as a ratio with room rather than the measured 3.16x, because the
+    exact ratio moves with clocks and with how busy the card is. Triton gets a
+    looser bar than CUDA here: its forward is also limited by how many programs
+    it has (5440, not millions) so its ratio is 1.8x against CUDA's 3.2x; the
+    claim that must hold for both is that the narrow row is a real, large win.
+    """
+    x = torch.randn(5440, 96, device="cuda", dtype=torch.bfloat16)
+    w = torch.ones(96, device="cuda", dtype=torch.bfloat16)
+    for _ in range(50):
+        backend(x, w, 1e-5)
+        torch.nn.functional.rms_norm(x, (96,), w, 1e-5)
+    ours = _kernel_ms(lambda: backend(x, w, 1e-5), 50)
+    theirs = _kernel_ms(lambda: torch.nn.functional.rms_norm(x, (96,), w, 1e-5), 50)
+    bar = 2.0 if backend is rmsnorm_cuda else 1.4
+    assert ours * bar < theirs, f"{ours:.4f} vs torch {theirs:.4f} ms — less than {bar}x"
+
+
+@needs_cuda
+@pytest.mark.parametrize("backend", [rmsnorm_triton, rmsnorm_cuda], ids=["triton", "cuda"])
+def test_rmsnorm_forward_is_at_the_memory_roof_on_the_wide_row(backend):
+    """The doc's 1.03x claim: at 5440x768 the forward is bounded by DRAM, not geometry.
+
+    Both implementations move the same bytes at the same width, so anything
+    outside ±25% means one of them is leaving bandwidth on the table and the doc
+    is wrong. This is a tie, not a win — the doc says so.
+    """
+    x = torch.randn(5440, 768, device="cuda", dtype=torch.bfloat16)
+    w = torch.ones(768, device="cuda", dtype=torch.bfloat16)
+    for _ in range(50):
+        backend(x, w, 1e-5)
+        torch.nn.functional.rms_norm(x, (768,), w, 1e-5)
+    ours = _kernel_ms(lambda: backend(x, w, 1e-5), 50)
+    theirs = _kernel_ms(lambda: torch.nn.functional.rms_norm(x, (768,), w, 1e-5), 50)
+    assert abs(ours / theirs - 1.0) < 0.25, f"{ours:.4f} vs torch {theirs:.4f} ms"

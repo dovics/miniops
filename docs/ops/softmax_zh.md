@@ -12,33 +12,97 @@ softmax 把一行原始分数（logit）变成概率分布，是每个 attention
 
 ### 前向：为什么要先减掉最大值
 
-直接算 `exp(x)` 在 fp32 下到 `x ≈ 88.7` 就溢出，低于 `x ≈ -87` 就下溢成 0。初始化不好的模型里这种量级的 logit 很常见；训练第一步之后，正常模型里也常见。
+直接算 $e^{x}$ 在 fp32 下：$x > 88.72$ 溢出成 `inf`（`FLT_MAX ≈ 3.40e38`），$x < -87.34$ 进入次正规数，到 $x \approx -104$ 才彻底变成 0。初始化不好的模型里这种量级的 logit 很常见；训练第一步之后，正常模型里也常见。
 
-因为对任意标量 `c` 都有 `softmax(x) = softmax(x - c)`（这个常数在分子分母里约掉了），减去行最大值只多一次规约，却能让最大的指数恰好等于 `exp(0) = 1`。于是永远不会溢出：
+软 max 对平移不变，对任意标量 $c$：
 
-```
-m = max_i x_i
-e = exp(x - m)
-y = e / sum(e)
-```
+$$
+\operatorname{softmax}(x - c)_i
+= \frac{\exp(x_i - c)}{\sum_j \exp(x_j - c)}
+= \frac{e^{-c}\,\exp(x_i)}{e^{-c}\,\sum_j \exp(x_j)}
+= \operatorname{softmax}(x)_i
+$$
+
+约掉的是因子 $e^{-c}$，不是 $c$ 本身。这个恒等式在实数上对**任意** $c$ 成立，换句话说 softmax 的**取值**根本不依赖平移量。区别只出现在浮点里：不同的 $c$ 意味着每个元素走不同的舍入路径，选 $c$ 就是在选哪条路径。取 $c = m$ 是下面这个论证选出来的那条，代价是多一次行内求最大值：
+
+$$
+\begin{aligned}
+m &= \max_i x_i \\
+e_i &= \exp(x_i - m) \\
+y_i &= \frac{e_i}{\sum_j e_j}
+\end{aligned}
+$$
+
+不溢出这件事靠的不是上面那个恒等式，而是指数自变量的取值范围被夹住了。设 $N$ 为行长、$S = \sum_j e_j$。因为 $m$ 是最大值，减法结果的舍入不会改变符号（真值 $\le 0$，向偶数舍入后仍 $\le 0$），所以
+
+$$
+x_i - m \le 0 \quad\Longrightarrow\quad 0 < e_i = \exp(x_i - m) \le e^0 = 1
+$$
+
+上界被除 argmax 那一项外处处取不到，而那一项恰好精确等于 $\exp(0) = 1$。于是
+
+$$
+1 \;\le\; S \;\le\; N
+$$
+
+下界来自那一项 $1$，上界来自其余每项都 $\le 1$。这个界跟行长无关：即便是 `int64` 索引能寻址的极限行长 $N \approx 9.2 \times 10^{18}$，也离 $\text{FLT\_MAX} \approx 3.4 \times 10^{38}$ 有 19 个数量级的余量，所以累加 $S$ 不可能溢出。至此分子、分母、商全部落在 $[0, 1]$ 或 $[1, N]$ 内，没有任何一步能越出 fp32 的范围；$S \ge 1$ 还顺带保证了不会除零。
+
+上面只用了 $x_i, m$ 都是有限数这一条。若输入本身贴近 `±FLT_MAX`，$x_i - m$ 这一步自己就可能溢出（例如 $x_i \approx -\text{FLT\_MAX}$、$m \approx +\text{FLT\_MAX}$），但那种 logit 的 softmax 在数学上已经无意义了，不在这个 kernel 的承诺范围内。
+
+对比不减最大值的情形：只要有一个 logit 越过 88.72，第一个 `exp` 就是 `inf`，往下 `inf / inf` 变成 `NaN`；就算单个都不溢出，$N$ 个接近 `FLT_MAX` 的正数相加也会在累加过程中溢出。减最大值把这两条路同时堵死了。
+
+两个要说清楚的边界。其一，相对最大值低出 88 以上的元素仍会下溢到次正规数乃至 0，但它们的真值本来就在 $10^{-38}$ 以下，$y_i$ 记成 0 是正确结果。其二，输入里若含有 `+inf` 或 `NaN`，这套平移救不了——`inf - inf` 是 `NaN`，前向结果本就是未定义，kernel 也不该假装能处理。
 
 ### 反向：推导
 
-设 `y` 是前向输出，`dy = ∂L/∂y`。softmax 的雅可比矩阵是
+设 $y$ 是前向输出，$\mathrm{d}y = \partial L / \partial y$。先求雅可比。记 $S = \sum_k e^{x_k}$，于是 $y_i = e^{x_i} / S$。对 $x_j$ 求导要分两种情形，因为 $x_j$ 既在分子 $e^{x_i}$ 里（当 $j = i$），又在分母 $S$ 里：
 
-∂y_i / ∂x_j = y_i (δ_ij − y_j)
+当 $j = i$，用商法则，分子分母都对 $x_i$ 求导：
+
+$$
+\frac{\partial y_i}{\partial x_i}
+= \frac{e^{x_i} S - e^{x_i} \cdot e^{x_i}}{S^2}
+= \frac{e^{x_i}}{S} - \left(\frac{e^{x_i}}{S}\right)^2
+= y_i - y_i^2
+$$
+
+当 $j \ne i$，分子 $\partial e^{x_i}/\partial x_j = 0$，只有分母项 $\partial S/\partial x_j = e^{x_j}$：
+
+$$
+\frac{\partial y_i}{\partial x_j}
+= -\frac{e^{x_i} \cdot e^{x_j}}{S^2}
+= -y_i \, y_j
+$$
+
+用 Kronecker delta $\delta_{ij}$（$i = j$ 时为 1、否则为 0，即单位阵的元素）把两种情形合成一行：
+
+$$
+\frac{\partial y_i}{\partial x_j} = y_i \, (\delta_{ij} - y_j)
+$$
+
+代入验一下：$i = j$ 时 $\delta_{ij} = 1$，得 $y_i(1 - y_i) = y_i - y_i^2$；$i \ne j$ 时 $\delta_{ij} = 0$，得 $-y_i y_j$。与上面两式一致。
+
+这个雅可比是**对称**的（$\delta_{ij}$ 对称，$y_i y_j$ 对称），所以 $\partial y_i/\partial x_j = \partial y_j/\partial x_i$——这也解释了为什么下面链式法则里用 $\partial y_j/\partial x_i$ 和上面的写法看起来指标对调了、结果却一致。
 
 由链式法则
 
-∂L/∂x_i = Σ_j (∂L/∂y_j)(∂y_i/∂x_j)
-        = Σ_j dy_j · y_i (δ_ij − y_j)
-        = y_i ( dy_i − Σ_j dy_j y_j )
+$$
+\begin{aligned}
+\frac{\partial L}{\partial x_i}
+&= \sum_j \frac{\partial L}{\partial y_j} \frac{\partial y_j}{\partial x_i} \\
+&= \sum_j \mathrm{d}y_j \, y_j \, (\delta_{ji} - y_i) \\
+&= \mathrm{d}y_i \, y_i - y_i \sum_j \mathrm{d}y_j \, y_j \\
+&= y_i \left( \mathrm{d}y_i - \sum_j \mathrm{d}y_j \, y_j \right)
+\end{aligned}
+$$
 
-内层那个和 `<dy, y>` 是**每行一个标量**，只算一次。所以：
+内层那个和 $\langle \mathrm{d}y, y \rangle$ 是**每行一个标量**，只算一次。所以：
 
-```
-dx_i = y_i * (dy_i - dot(dy, y))     // dot() 是一次行内规约
-```
+$$
+\mathrm{d}x_i = y_i \left( \mathrm{d}y_i - \langle \mathrm{d}y, y \rangle \right)
+$$
+
+其中 $\langle \mathrm{d}y, y \rangle = \sum_j \mathrm{d}y_j \, y_j$ 是一次行内规约。
 
 一趟算这个点积，一趟把它用掉。注意这对内存流量意味着什么：反向需要再拿到 `y`。有两个选择——把前向的 `[M, N]` 激活存下来（多占内存，少读一次），或者从存下来的 `x` 重新算一遍（多读一次 `x`，多一趟 exp）。这里的两个实现都选择**重算**。对一个有几十层 attention 的 transformer 来说，这省掉了每层一份和 logits 一样大的激活，这也是这类 kernel 的惯常取舍。
 

@@ -29,6 +29,19 @@ _OVERRIDES: dict[tuple[str, str, torch.dtype], tuple[float, float]] = {
     ("relu", "bwd", torch.float32): (0.0, 1e-6),
     ("gelu", "fwd", torch.float32): (1e-5, 1e-6),
     ("gelu", "bwd", torch.float32): (5e-5, 1e-6),
+    # RMSNorm.  Both backends reduce in fp32 (fp64 for fp64), so the error
+    # against the fp64 oracle is one rounding of the row reduction — tighter
+    # than the dtype default, and loose enough that a different reduction order
+    # is not itself a failure.  The reduced-precision rows go through the
+    # harness's "no worse than an eager reference" check rather than these.
+    ("rmsnorm", "fwd", torch.float64): (1e-12, 1e-12),
+    ("rmsnorm", "bwd", torch.float64): (1e-11, 1e-12),
+    ("rmsnorm", "fwd", torch.float32): (1e-5, 1e-6),
+    ("rmsnorm", "bwd", torch.float32): (5e-5, 1e-6),
+    ("rmsnorm_cuda", "fwd", torch.float64): (1e-12, 1e-12),
+    ("rmsnorm_cuda", "bwd", torch.float64): (1e-11, 1e-12),
+    ("rmsnorm_cuda", "fwd", torch.float32): (1e-5, 1e-6),
+    ("rmsnorm_cuda", "bwd", torch.float32): (5e-5, 1e-6),
 }
 
 # Fallback: fp32-ish tolerances, loosened for reduced precision types.

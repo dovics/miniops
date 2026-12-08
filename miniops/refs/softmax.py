@@ -20,17 +20,9 @@ from __future__ import annotations
 
 import torch
 
+from miniops._dtype import accum_dtype
+
 __all__ = ["softmax_ref", "softmax_ref_backward", "accum_dtype"]
-
-
-def accum_dtype(x: torch.Tensor) -> torch.dtype:
-    """fp64 in -> fp64 math; anything else accumulates in fp32.
-
-    fp32 accumulation is what the kernels do for fp16/bf16 inputs (Triton's
-    reductions do not accumulate in half precision), so matching it here keeps
-    the reference and the kernel comparable.
-    """
-    return torch.float64 if x.dtype == torch.float64 else torch.float32
 
 
 def softmax_ref(x: torch.Tensor, dim: int = -1) -> torch.Tensor:

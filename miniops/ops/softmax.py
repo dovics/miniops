@@ -16,24 +16,14 @@ Dispatch:
 
 from __future__ import annotations
 
-import os
-
 import torch
 
 from miniops.triton_kernels.softmax import launch_backward, launch_forward
 
+from miniops._dtype import accum_dtype as _accum_dtype
+from miniops._dtype import use_triton as _use_triton
+
 __all__ = ["softmax", "Softmax"]
-
-_INTERPRET = os.environ.get("TRITON_INTERPRET", "0") == "1"
-
-
-def _use_triton(x: torch.Tensor) -> bool:
-    return x.is_cuda or _INTERPRET
-
-
-def _accum_dtype(x: torch.Tensor) -> torch.dtype:
-    """fp64 in -> fp64 math; half precision -> fp32 accumulation."""
-    return torch.float64 if x.dtype == torch.float64 else torch.float32
 
 
 def _cpu_loop_softmax(x: torch.Tensor, dim: int) -> torch.Tensor:

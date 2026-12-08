@@ -18,37 +18,139 @@ drives every decision below.
 
 ### Forward: why the max shift
 
-Computing `exp(x)` directly overflows fp32 at `x ≈ 88.7` and underflows to zero
-below `x ≈ -87`. Logits of that magnitude are common in badly-initialised
-models, and after the first training step they are common in normal ones.
+Computing $e^{x}$ directly in fp32 overflows to `inf` at $x > 88.72$
+(`FLT_MAX ≈ 3.40e38`), and drops below $x \approx -87.34$ into denormals,
+reaching zero only near $x \approx -104$. Logits of that magnitude are common
+in badly-initialised models, and after the first training step they are common
+in normal ones.
 
-Since `softmax(x) = softmax(x - c)` for any scalar `c` (the constant cancels
-between numerator and denominator), subtracting the row maximum costs one extra
-reduction and makes the largest exponent exactly `exp(0) = 1`. No overflow, ever:
+Softmax is shift-invariant, for any scalar $c$:
 
-```
-m = max_i x_i
-e = exp(x - m)
-y = e / sum(e)
-```
+$$
+\operatorname{softmax}(x - c)_i
+= \frac{\exp(x_i - c)}{\sum_j \exp(x_j - c)}
+= \frac{e^{-c}\,\exp(x_i)}{e^{-c}\,\sum_j \exp(x_j)}
+= \operatorname{softmax}(x)_i
+$$
+
+What cancels is the factor $e^{-c}$, not $c$ itself. The identity holds in exact
+arithmetic for **any** $c$ — the value of softmax does not depend on the shift.
+The difference is entirely in floating point: a different $c$ sends every element
+down a different rounding path, so choosing $c$ is choosing the path. Taking
+$c = m$ is the path the next argument selects, at the cost of one extra row
+reduction for the maximum:
+
+$$
+\begin{aligned}
+m &= \max_i x_i \\
+e_i &= \exp(x_i - m) \\
+y_i &= \frac{e_i}{\sum_j e_j}
+\end{aligned}
+$$
+
+The no-overflow guarantee does not come from that identity. It comes from the
+bounded exponent argument. Let $N$ be the row length and $S = \sum_j e_j$.
+Because $m$ is the maximum, the subtraction cannot change the sign (the exact
+value is $\le 0$; round-to-nearest keeps it $\le 0$), so
+
+$$
+x_i - m \le 0 \quad\Longrightarrow\quad 0 < e_i = \exp(x_i - m) \le e^0 = 1
+$$
+
+The upper bound is attained only at an argmax, and there it is exactly
+$\exp(0) = 1$. Hence
+
+$$
+1 \;\le\; S \;\le\; N
+$$
+
+The lower bound is that single $1$; the upper bound is the other $N-1$ terms each
+being $\le 1$. The bound does not depend on the row length: even at the
+`int64`-addressable limit $N \approx 9.2 \times 10^{18}$, there are 19 orders of
+magnitude of headroom below `FLT_MAX ≈ 3.4 \times 10^{38}`, so accumulating $S$
+cannot overflow. Numerator, denominator and quotient all lie in $[0, 1]$ or
+$[1, N]$; no step leaves the fp32 range, and $S \ge 1$ also rules out division by
+zero.
+
+The argument above assumes $x_i$ and $m$ are finite. If the input itself sits
+near `±FLT_MAX`, the subtraction $x_i - m$ can overflow on its own (say
+$x_i \approx -\text{FLT\_MAX}$ and $m \approx +\text{FLT\_MAX}$) — but softmax of
+such logits is already meaningless mathematically and outside this kernel's
+contract.
+
+Contrast the unshifted version: a single logit past 88.72 makes the first `exp`
+`inf`, and the quotient becomes `NaN`. Even if no single term overflows, summing
+$N$ values near `FLT_MAX` overflows during accumulation. The shift closes both
+paths at once.
+
+Two limits worth stating. Elements more than 88 below the maximum still underflow
+to denormals or zero — but their true value is below $10^{-38}$, so $y_i = 0$ is
+the correct answer. And an input containing `+inf` or `NaN` is not saved by the
+shift: `inf - inf` is `NaN`, the forward is undefined anyway, and the kernel does
+not pretend otherwise.
 
 ### Backward: the derivation
 
-Let `y` be the forward output and `dy = ∂L/∂y`. The Jacobian of softmax is
+Let $y$ be the forward output and $\mathrm{d}y = \partial L / \partial y$. First
+the Jacobian. Write $S = \sum_k e^{x_k}$, so $y_i = e^{x_i} / S$. Differentiating
+with respect to $x_j$ splits into two cases, because $x_j$ appears both in the
+numerator $e^{x_i}$ (when $j = i$) and in the denominator $S$:
 
-∂y_i / ∂x_j = y_i (δ_ij − y_j)
+For $j = i$, the quotient rule differentiates both numerator and denominator:
 
-so by the chain rule
+$$
+\frac{\partial y_i}{\partial x_i}
+= \frac{e^{x_i} S - e^{x_i} \cdot e^{x_i}}{S^2}
+= \frac{e^{x_i}}{S} - \left(\frac{e^{x_i}}{S}\right)^2
+= y_i - y_i^2
+$$
 
-∂L/∂x_i = Σ_j (∂L/∂y_j)(∂y_i/∂x_j)
-        = Σ_j dy_j · y_i (δ_ij − y_j)
-        = y_i ( dy_i − Σ_j dy_j y_j )
+For $j \ne i$, the numerator term $\partial e^{x_i}/\partial x_j = 0$ and only the
+denominator contributes, through $\partial S/\partial x_j = e^{x_j}$:
 
-The inner sum `<dy, y>` is a **single scalar per row**, computed once. So:
+$$
+\frac{\partial y_i}{\partial x_j}
+= -\frac{e^{x_i} \cdot e^{x_j}}{S^2}
+= -y_i \, y_j
+$$
 
-```
-dx_i = y_i * (dy_i - dot(dy, y))     // dot() is a row reduction
-```
+The Kronecker delta $\delta_{ij}$ is 1 when $i = j$ and 0 otherwise — the
+elements of the identity matrix — and it folds both cases into one line:
+
+$$
+\frac{\partial y_i}{\partial x_j} = y_i \, (\delta_{ij} - y_j)
+$$
+
+Check it: $i = j$ gives $y_i(1 - y_i) = y_i - y_i^2$; $i \ne j$ gives
+$-y_i y_j$, matching the two cases above.
+
+The Jacobian is **symmetric** ($\delta_{ij}$ is symmetric, $y_i y_j$ is
+symmetric), so $\partial y_i/\partial x_j = \partial y_j/\partial x_i$. That is
+why the chain rule below writes $\partial y_j/\partial x_i$ while the formula
+above is stated for $\partial y_i/\partial x_j$: the indices swap, and the value
+does not.
+
+So by the chain rule
+
+$$
+\begin{aligned}
+\frac{\partial L}{\partial x_i}
+&= \sum_j \frac{\partial L}{\partial y_j} \frac{\partial y_j}{\partial x_i} \\
+&= \sum_j \mathrm{d}y_j \, y_j \, (\delta_{ji} - y_i) \\
+&= \mathrm{d}y_i \, y_i - y_i \sum_j \mathrm{d}y_j \, y_j \\
+&= y_i \left( \mathrm{d}y_i - \sum_j \mathrm{d}y_j \, y_j \right)
+\end{aligned}
+$$
+
+The inner sum $\langle \mathrm{d}y, y \rangle$ is a **single scalar per row**,
+computed once. So:
+
+$$
+\mathrm{d}x_i = y_i \left( \mathrm{d}y_i - \langle \mathrm{d}y, y \rangle \right)
+$$
+
+with $\langle \mathrm{d}y, y \rangle = \sum_j \mathrm{d}y_j \, y_j$ as a single
+row reduction.
 
 One pass to compute the dot, one to apply it. Note what this means for memory
 traffic: the backward needs `y` again. There are two choices — save the
