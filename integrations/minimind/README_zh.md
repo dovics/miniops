@@ -12,6 +12,7 @@ integrations/minimind/
   patch.py       apply(["rmsnorm"]) / apply(["rmsnorm", "backend=cuda"]) / apply([]) —— 可逆
   verify.py      逐模块 ulp 对比 + 100 步 loss/梯度一致性
   bench_ab.py    交替 A/B，kernel 数取自 CUDA activity stream
+  train.py       用打上 patch 的方式跑 MiniMind 自己的 trainer
   _env.py        路径、解释器、数据集与 batch 构造
   README.md      本文件（英文）
   README_zh.md   本文件
@@ -60,6 +61,45 @@ done
 torch 需要的是 `ninja` 这个**可执行文件**在 `PATH` 上；`_env.ensure_paths()` 会自动
 把当前解释器的 `bin` 加进去 —— 这就是 HYPE-51 和路线图重测都踩过的「Ninja is
 required」坑：ninja 装了，但不在 `PATH` 上。
+
+## 怎么真跑一次带 patch 的训练
+
+`trainer/train_pretrain.py` 结尾是 `if __name__ == "__main__":`，而且它从不
+import 这个包，所以没有可以下钩子的地方。`train.py` 就是这个钩子：先打 patch，
+再用 `runpy` 把控制权交给 trainer 自己的 `__main__` —— 训练循环、数据管道、
+优化器、学习率调度、checkpointing 全是 trainer 的代码，这里一行都没重写。
+
+```bash
+MINIMIND=/home/dovics/data/minimind
+
+# 20 个 micro-step，CUDA 后端（3070 上约 40 秒）
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda --max-steps 20
+
+# 同样 20 步，不打 patch，用来对比 loss
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --eager --max-steps 20
+
+# 只打印将要执行的命令，不真的跑
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda --max-steps 20 --dry-run
+
+# 本脚本不认识的参数原样转给 train_pretrain.py
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda -- --learning_rate 1e-3
+```
+
+端到端验证过：20 步，loss 8.369 → 7.844；并且**两个 micro-step 里被 patch 的算子
+被调用了 66 次** —— 正好是 33 个 norm 点 × 2（前向 + 反向）。这是把算子包了一层
+计数得出的，所以 patch 在 trainer 内部**确实生效**，不只是配置上了。
+
+有三个默认值和直接 `python -m trainer.train_pretrain` 不同，都是为了让一次冒烟
+运行不碰任何真实产物：
+
+| 参数 | trainer 默认 | 这里 | 原因 |
+|---|---|---|---|
+| `--save_weight` | `pretrain` | `pretrain_miniops` | 绝不覆盖 `checkpoints/pretrain_768.pth` |
+| `--num_workers` | 8 | 0 | 每个 worker 都要重新 import `datasets` 并 pin 住 1.2 GB 的 JSONL，短跑里这部分占大头 |
+| `--log_interval` | 100 | 10 | 20 步的跑要能看到 loss 曲线 |
+
+`--max-steps` 是**截断数据集**，不是改循环：trainer 自己算 `iters = len(loader)`、
+在 `step == iters` 时打印和存档，所以小文件是通过它自己的逻辑把 epoch 变短的。
 
 ## 「一步」到底指什么
 

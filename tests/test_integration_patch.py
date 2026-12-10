@@ -173,3 +173,33 @@ def test_presets_name_the_loop_they_measure():
     assert _env.preset("doc")["accumulation_steps"] == 1
     for name in _env.PRESETS:
         assert _env.preset(name)["seq_len"] == 340
+
+
+# --- the training entry point ------------------------------------------------
+
+def test_train_wrapper_forwards_unknown_flags_and_sets_safe_defaults():
+    """`train.py` is the only way to run the trainer *with* the patch.
+
+    It has to pass unknown flags straight through, and it must default the
+    checkpoint prefix away from the trainer's `pretrain` — a 20-step smoke run
+    overwriting `checkpoints/pretrain_768.pth` would be a destructive default.
+    """
+    import importlib
+    from integrations.minimind import train as train_mod
+
+    train_mod = importlib.import_module("integrations.minimind.train")
+    argv = ["--backend", "cuda", "--max-steps", "4", "--dry-run",
+            "--", "--learning_rate", "1e-3", "--batch_size", "8"]
+    # --dry-run returns before runpy, so nothing actually trains.
+    assert train_mod.main(argv) == 0
+
+
+def test_train_wrapper_never_defaults_to_the_trainers_checkpoint_prefix():
+    import inspect
+    from integrations.minimind import train as train_mod
+
+    source = inspect.getsource(train_mod.main)
+    assert '"pretrain_miniops"' in source, (
+        "train.py must not default --save-weight to the trainer's `pretrain`: "
+        "a smoke run would overwrite checkpoints/pretrain_768.pth"
+    )

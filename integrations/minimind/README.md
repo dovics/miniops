@@ -13,6 +13,7 @@ integrations/minimind/
   patch.py       apply(["rmsnorm"]) / apply(["rmsnorm", "backend=cuda"]) / apply([]) — reversible
   verify.py      per-module ulp comparison + 100-step loss/gradient equivalence
   bench_ab.py    alternating A/B, kernel counts from the CUDA activity stream
+  train.py       run MiniMind's own trainer with the patch applied
   _env.py        paths, interpreter, dataset/batch construction
   README.md      this file
   README_zh.md   本文件的中文版
@@ -65,6 +66,48 @@ done
 torch needs the *executable* on `PATH`; `_env.ensure_paths()` adds the running
 interpreter's `bin` for you — this is the "Ninja is required" trap both HYPE-51
 and the roadmap audit hit with ninja installed but off `PATH`.
+
+## Running an actual training with the patch
+
+`trainer/train_pretrain.py` ends in `if __name__ == "__main__":` and never imports
+this package, so there is no hook to patch through. `train.py` is that hook: it
+applies the patch, then hands control to the trainer's own `__main__` with
+`runpy` — the loop, data pipeline, optimizer, LR schedule and checkpointing are
+all the trainer's code, none of it reimplemented here.
+
+```bash
+MINIMIND=/home/dovics/data/minimind
+
+# 20 micro-steps, CUDA backend (~40 s on a 3070)
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda --max-steps 20
+
+# the same 20 steps unpatched, for a loss comparison
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --eager --max-steps 20
+
+# see what would run, without running it
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda --max-steps 20 --dry-run
+
+# anything the wrapper does not know goes to train_pretrain.py
+$MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda -- --learning_rate 1e-3
+```
+
+Verified end to end: 20 steps, loss 8.369 → 7.844, and the patched op is called
+**66 times over 2 micro-steps** — exactly 33 norm sites × 2 (forward + backward),
+counted by wrapping the op, so the patch is genuinely live inside the trainer and
+not merely configured.
+
+Three defaults differ from a bare `python -m trainer.train_pretrain`, all to keep
+a smoke run from touching anything real:
+
+| flag | trainer default | here | why |
+|---|---|---|---|
+| `--save_weight` | `pretrain` | `pretrain_miniops` | never overwrite `checkpoints/pretrain_768.pth` |
+| `--num_workers` | 8 | 0 | each worker re-imports `datasets` and pins the 1.2 GB JSONL; dominates a short run |
+| `--log_interval` | 100 | 10 | see the loss curve in a 20-step run |
+
+`--max-steps` truncates the dataset rather than rewriting the loop: the trainer
+computes `iters = len(loader)` and logs/saves at `step == iters`, so a smaller
+file shortens the epoch through the trainer's own logic.
 
 ## What one "training step" means
 
