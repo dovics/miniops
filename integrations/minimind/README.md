@@ -14,6 +14,7 @@ integrations/minimind/
   verify.py      per-module ulp comparison + 100-step loss/gradient equivalence
   bench_ab.py    alternating A/B, kernel counts from the CUDA activity stream
   train.py       run MiniMind's own trainer with the patch applied
+  train_ab.py    train twice — eager vs patched — and time the whole loop
   _env.py        paths, interpreter, dataset/batch construction
   README.md      this file
   README_zh.md   本文件的中文版
@@ -108,6 +109,43 @@ a smoke run from touching anything real:
 `--max-steps` truncates the dataset rather than rewriting the loop: the trainer
 computes `iters = len(loader)` and logs/saves at `step == iters`, so a smaller
 file shortens the epoch through the trainer's own logic.
+
+## End-to-end training A/B (the headline number)
+
+`bench_ab.py` measures the model step in isolation. `train_ab.py` runs the
+**trainer itself** twice — same seed, same data, same LR schedule, same
+checkpointing — and times the whole loop:
+
+```bash
+$MINIMIND/.venv/bin/python integrations/minimind/train_ab.py --steps 1000 --rounds 3
+```
+
+Result (1000 micro-steps/run, batch 32 × accum 8, 3 interleaved rounds, ~25 min):
+
+| arm | wall clock s | training s | ms/micro-step | speedup | final loss |
+|---|---:|---:|---:|---:|---:|
+| eager | 281.7 | 262.2 | 262.2 | 1.00× | 5.3743 |
+| + miniops RMSNorm (cuda) | 208.2 | 188.7 | 188.7 | **1.39×** | 5.3750 |
+
+**Paired per-round speedup 1.39× ± 0.02** (rounds 1.40×, 1.37×, 1.40×) — 28%
+less training time. Losses track within 0.0007 at step 1000 (see the curve in
+`docs/train_ab.md`, which also shows that the weight difference between arms is
+no larger than between two runs of the same arm).
+
+Two things that matter for reading this correctly:
+
+* **The per-arm CV is 1.9% / 2.5%, above the 1% bar — but that is drift, not
+  noise.** Over a 15-minute run the card gets monotonically faster (thermal and
+  clock settling: eager measured 266.8 → 262.8 → 257.0 s across rounds). Both
+  arms drift the *same way*, so a per-arm mean inherits it while a per-round
+  ratio cancels it. The paired ratio is the statistic to quote; the per-arm CVs
+  are printed precisely so the drift is visible rather than hidden.
+* **Checkpoint saving is inside both arms' wall time.** The trainer always
+  saves on its last step (1.4 GiB, ~10 s). It is a constant added to both, so
+  the speedup above is slightly *conservative*.
+
+This is ~1.39×, not the ~2× a naive `262/189` reading of a 20-step smoke run
+suggests — short runs are dominated by startup and by the card being cold.
 
 ## What one "training step" means
 

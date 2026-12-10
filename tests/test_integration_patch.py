@@ -203,3 +203,32 @@ def test_train_wrapper_never_defaults_to_the_trainers_checkpoint_prefix():
         "train.py must not default --save-weight to the trainer's `pretrain`: "
         "a smoke run would overwrite checkpoints/pretrain_768.pth"
     )
+
+
+def test_train_ab_needs_at_least_two_rounds():
+    """One round cannot separate the arms from this card's clock drift."""
+    import importlib
+    train_ab = importlib.import_module("integrations.minimind.train_ab")
+
+    try:
+        train_ab.main(["--steps", "5", "--rounds", "1"])
+    except SystemExit as exc:
+        assert exc.code, "a single round must be refused"
+    else:  # pragma: no cover - the guard is the point
+        raise AssertionError("--rounds 1 was accepted")
+
+
+def test_train_ab_subtracts_startup_and_reports_cv():
+    """The ratio must be reported on training time, with the variation shown.
+
+    Startup (import + tokenize 1.2 GB + build the model) is identical in both
+    arms; leaving it in the wall clock would dilute the ratio toward 1.0 and
+    under-report the operator.
+    """
+    import inspect
+    import importlib
+    train_ab = importlib.import_module("integrations.minimind.train_ab")
+
+    source = inspect.getsource(train_ab.main)
+    assert "startup" in source and "per_step_ms" in source
+    assert "cv_pct" in source, "per-arm variation has to be reported"

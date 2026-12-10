@@ -13,6 +13,7 @@ integrations/minimind/
   verify.py      逐模块 ulp 对比 + 100 步 loss/梯度一致性
   bench_ab.py    交替 A/B，kernel 数取自 CUDA activity stream
   train.py       用打上 patch 的方式跑 MiniMind 自己的 trainer
+  train_ab.py    用 trainer 本身跑两遍（eager vs patched），给整条训练循环计时
   _env.py        路径、解释器、数据集与 batch 构造
   README.md      本文件（英文）
   README_zh.md   本文件
@@ -100,6 +101,38 @@ $MINIMIND/.venv/bin/python integrations/minimind/train.py --backend cuda -- --le
 
 `--max-steps` 是**截断数据集**，不是改循环：trainer 自己算 `iters = len(loader)`、
 在 `step == iters` 时打印和存档，所以小文件是通过它自己的逻辑把 epoch 变短的。
+
+## 端到端训练 A/B（对外的主数字）
+
+`bench_ab.py` 测的是被隔离出来的单步。`train_ab.py` 跑的是**trainer 本身**两遍 ——
+同样的 seed、同样的数据、同样的 LR 调度、同样的 checkpointing —— 给整条循环计时：
+
+```bash
+$MINIMIND/.venv/bin/python integrations/minimind/train_ab.py --steps 1000 --rounds 3
+```
+
+结果（每轮 1000 个 micro-step，batch 32 × accum 8，3 轮交替，约 25 分钟）：
+
+| 臂 | 墙钟 s | 训练 s | ms/micro-step | 加速 | 末步 loss |
+|---|---:|---:|---:|---:|---:|
+| eager | 281.7 | 262.2 | 262.2 | 1.00× | 5.3743 |
+| + miniops RMSNorm (cuda) | 208.2 | 188.7 | 188.7 | **1.39×** | 5.3750 |
+
+**逐轮配对的加速比 1.39× ± 0.02**（三轮分别 1.40×、1.37×、1.40×）—— 训练时间少 28%。
+第 1000 步两者 loss 相差 0.0007（完整曲线见 `docs/train_ab.md`；那里也记了：两臂之间的
+权重差并不比同一臂跑两遍之间的差更大）。
+
+读这张表要注意两点：
+
+* **单臂 CV 是 1.9% / 2.5%，超过 1% 的门槛 —— 但那是漂移，不是噪声。** 一次
+  15 分钟的跑里显卡会单调变快（热与频率稳定：eager 三轮是 266.8 → 262.8 → 257.0 s）。
+  两臂**同向**漂移，所以单臂均值会继承它、而逐轮比值会抵消它。该引用的是配对
+  比值；单臂 CV 之所以也打印出来，就是为了让漂移可见而不是被藏起来。
+* **存 checkpoint 的时间算在两臂的墙钟里。** trainer 最后一步必存（1.4 GiB，约
+  10 秒），这是两臂都有的常数，所以上面的加速比是**偏保守**的。
+
+这是 **1.39×**，不是 20 步冒烟跑里 `262/189` 读出来的约 2× —— 短跑被启动开销和
+冷卡主导。
 
 ## 「一步」到底指什么
 
